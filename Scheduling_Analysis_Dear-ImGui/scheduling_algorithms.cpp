@@ -26,7 +26,7 @@ double computeBusyPeriodEDF(const std::vector<Task> &tasks)
     return L;
 }
 
-double computeEDFResponseTime(const std::vector<Task> &tasks, size_t i)
+double computeEDFResponseTime(const std::vector<Task> &tasks, size_t i, bool preemptive)
 {
     double U = 0.0;
     for (const auto &t : tasks)
@@ -40,6 +40,17 @@ double computeEDFResponseTime(const std::vector<Task> &tasks, size_t i)
 
     double L = computeBusyPeriodEDF(tasks);
     const Task &target = tasks[i];
+    double blocking = target.B;
+    if (!preemptive)
+    {
+        double max_execution = 0.0;
+        for (size_t j = 0; j < tasks.size(); ++j)
+        {
+            if (j != i && tasks[j].D > target.D)
+                max_execution = (std::max)(max_execution, tasks[j].C);
+        }
+        blocking += max_execution;
+    }
     double max_R = 0.0;
 
     std::vector<double> offsets = {0.0};
@@ -63,13 +74,13 @@ double computeEDFResponseTime(const std::vector<Task> &tasks, size_t i)
     for (double a : offsets)
     {
         double d = a + target.D;
-        double w = target.C + target.B;
+        double w = target.C + blocking;
         int safety = 0;
 
         while (safety++ < 10000)
         {
             double prev_i = std::floor(a / target.T) * target.C;
-            double next_w = prev_i + target.C + target.B;
+            double next_w = prev_i + target.C + blocking;
 
             for (size_t j = 0; j < tasks.size(); ++j)
             {
@@ -91,18 +102,25 @@ double computeEDFResponseTime(const std::vector<Task> &tasks, size_t i)
     return max_R;
 }
 
-double computeFPSResponseTime(const std::vector<Task> &tasks, size_t i)
+double computeFPSResponseTime(const std::vector<Task> &tasks, size_t i, bool preemptive)
 {
     const Task &target = tasks[i];
     if (target.T <= 0.0 || target.C < 0.0)
         return -1.0;
 
-    double R = target.C + target.B;
+    double blocking = target.B;
+    if (!preemptive)
+    {
+        for (size_t j = i + 1; j < tasks.size(); ++j)
+            blocking = (std::max)(blocking, target.B + tasks[j].C);
+    }
+
+    double R = target.C + blocking;
     int safety = 0;
 
     while (safety++ < 10000)
     {
-        double next_R = target.C + target.B;
+        double next_R = target.C + blocking;
         for (size_t j = 0; j < i; ++j)
         {
             if (tasks[j].T > 0.0)

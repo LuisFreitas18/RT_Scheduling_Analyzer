@@ -25,7 +25,17 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(imgui)
 
-# 3. Build ImGui as a static library with GLFW + OpenGL3 backends
+# 3. Fetch Native File Dialog Extended
+FetchContent_Declare(
+    nativefiledialog-extended
+    GIT_REPOSITORY https://github.com/btzy/nativefiledialog-extended.git
+    GIT_TAG v1.2.1
+)
+set(NFD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(NFD_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(nativefiledialog-extended)
+
+# 4. Build ImGui as a static library with GLFW + OpenGL3 backends
 add_library(imgui_lib STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_demo.cpp
@@ -41,14 +51,20 @@ target_include_directories(imgui_lib PUBLIC
 )
 target_link_libraries(imgui_lib PUBLIC glfw)
 
-# 4. Build your application
+# 5. Build your application
 find_package(OpenGL REQUIRED)
-add_executable(RT_Scheduling_Analyzer WIN32
+set(RT_SCHEDULING_ANALYZER_SOURCES
     main.cpp
     main_imgui_window.cpp
     scheduling_algorithms.cpp
     event-driven_execution_simulator.cpp
     gantt_chart_renderer.cpp
-    resource.rc
+    task_data_io.cpp
 )
-target_link_libraries(RT_Scheduling_Analyzer PRIVATE imgui_lib OpenGL::GL)
+if(WIN32)
+    list(APPEND RT_SCHEDULING_ANALYZER_SOURCES resource.rc)
+    add_executable(RT_Scheduling_Analyzer WIN32 ${RT_SCHEDULING_ANALYZER_SOURCES})
+else()
+    add_executable(RT_Scheduling_Analyzer ${RT_SCHEDULING_ANALYZER_SOURCES})
+endif()
+target_link_libraries(RT_Scheduling_Analyzer PRIVATE imgui_lib OpenGL::GL nfd)

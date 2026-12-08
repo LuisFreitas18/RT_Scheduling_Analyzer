@@ -1,0 +1,7 @@
+Name,A,C,T,D,B
+Crank_Tooth_ISR,0,12,185,50,0
+Fuel_Spark_Sched,0,85,3333,500,0
+Fast_Sensor_ADC,0,60,1000,1000,0
+Table_Lookup_Calc,0,320,5000,5000,0
+CAN_Diagnostics,0,150,10000,10000,0
+Slow_Temp_O2,0,180,20000,20000,0

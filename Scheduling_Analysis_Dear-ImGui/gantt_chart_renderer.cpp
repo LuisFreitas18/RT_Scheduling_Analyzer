@@ -2,12 +2,19 @@
 
 #include "main.h"
 
-void RenderGanttChart(const std::vector<Task> &tasks, const SimResult &sim, double max_time, float px_per_unit)
+void RenderGanttChart(const std::vector<Task> &tasks, const SimResult &sim, double max_time, float px_per_unit, const char *time_unit)
 {
     if (tasks.empty())
         return;
 
-    const float left_margin = 110.0f;
+    float task_label_width = 0.0f;
+    for (size_t i = 0; i < tasks.size(); ++i)
+    {
+        char label[64];
+        std::snprintf(label, sizeof(label), "[%zu] %s", i, tasks[i].name);
+        task_label_width = (std::max)(task_label_width, ImGui::CalcTextSize(label).x);
+    }
+    const float left_margin = (std::max)(165.0f, task_label_width + 30.0f);
     const float top_margin = 28.0f;
     const float row_height = 42.0f;
     const float bar_height = 22.0f;
@@ -16,7 +23,11 @@ void RenderGanttChart(const std::vector<Task> &tasks, const SimResult &sim, doub
     float canvas_w = left_margin + static_cast<float>(max_time) * px_per_unit + 40.0f;
     float canvas_h = top_margin + tasks.size() * row_height + bottom_margin;
 
-    ImGui::BeginChild("GanttScrollRegion", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
+    ImGuiWindowFlags child_flags = ImGuiWindowFlags_HorizontalScrollbar;
+    if (canvas_w > ImGui::GetContentRegionAvail().x)
+        child_flags |= ImGuiWindowFlags_AlwaysHorizontalScrollbar;
+    ImGui::SetNextWindowContentSize(ImVec2(canvas_w, canvas_h));
+    ImGui::BeginChild("GanttScrollRegion", ImVec2(0, 0), true, child_flags);
 
     ImVec2 p0 = ImGui::GetCursorScreenPos();
     ImDrawList *draw = ImGui::GetWindowDrawList();
@@ -32,14 +43,24 @@ void RenderGanttChart(const std::vector<Task> &tasks, const SimResult &sim, doub
         IM_COL32(77, 208, 225, 230),
         IM_COL32(240, 98, 146, 230)};
 
-    // Choose readable time-grid step based on zoom level
     double tick_step = 1.0;
-    if (px_per_unit < 12.0f)
-        tick_step = 5.0;
-    else if (px_per_unit < 25.0f)
-        tick_step = 2.0;
+    while (tick_step * px_per_unit < 40.0f)
+    {
+        const double magnitude = std::pow(10.0, std::floor(std::log10(tick_step)));
+        const double normalized_step = tick_step / magnitude;
+        if (normalized_step < 1.5)
+            tick_step = 2.0 * magnitude;
+        else if (normalized_step < 3.5)
+            tick_step = 5.0 * magnitude;
+        else
+            tick_step = 10.0 * magnitude;
+    }
 
     // 1. Vertical Time Grid & Axis Numbers
+    char axis_title[64];
+    std::snprintf(axis_title, sizeof(axis_title), "Time (%s)", time_unit);
+    draw->AddText(ImVec2(p0.x + left_margin + 4.0f, p0.y + 4.0f),
+                  IM_COL32(210, 210, 210, 255), axis_title);
     for (double t = 0.0; t <= max_time + 1e-9; t += tick_step)
     {
         float x = p0.x + left_margin + static_cast<float>(t) * px_per_unit;
@@ -65,9 +86,9 @@ void RenderGanttChart(const std::vector<Task> &tasks, const SimResult &sim, doub
                 IM_COL32(255, 255, 255, 8));
         }
         draw->AddLine(ImVec2(p0.x, y_bot), ImVec2(p0.x + canvas_w, y_bot), IM_COL32(255, 255, 255, 25));
-        char label[48];
+        char label[64];
         std::snprintf(label, sizeof(label), "[%zu] %s", i, tasks[i].name);
-        draw->AddText(ImVec2(p0.x + 8.0f, y_top + (row_height - ImGui::GetTextLineHeight()) * 0.5f),
+        draw->AddText(ImVec2(p0.x + 12.0f, y_top + (row_height - ImGui::GetTextLineHeight()) * 0.5f),
                       IM_COL32(235, 235, 235, 255), label);
     }
     // Vertical separator after task names
@@ -89,6 +110,11 @@ void RenderGanttChart(const std::vector<Task> &tasks, const SimResult &sim, doub
                         : task_colors[s.task_idx % 6];
         draw->AddRectFilled(ImVec2(x1, y1), ImVec2(x2, y2), col, 3.0f);
         draw->AddRect(ImVec2(x1, y1), ImVec2(x2, y2), IM_COL32(20, 20, 20, 200), 3.0f);
+        if (s.interrupted_incomplete)
+            draw->AddRect(
+                ImVec2(x1 - 1.0f, y1 - 1.0f),
+                ImVec2(x2 + 1.0f, y2 + 1.0f),
+                IM_COL32(255, 55, 55, 255), 3.0f, 0, 2.0f);
         // Label inside block if wide enough
         if (x2 - x1 > 26.0f)
         {
@@ -96,12 +122,22 @@ void RenderGanttChart(const std::vector<Task> &tasks, const SimResult &sim, doub
             std::snprintf(job_lbl, sizeof(job_lbl), "J%d", s.job_num + 1);
             draw->AddText(ImVec2(x1 + 4.0f, y1 + 3.0f), IM_COL32(15, 15, 15, 255), job_lbl);
         }
+        if (s.job_completed)
+            draw->AddCircleFilled(ImVec2(x2 - 3.0f, y2 - 3.0f), 3.0f, IM_COL32(255, 255, 255, 255));
         // Hover Tooltip
-        if (mouse.x >= x1 && mouse.x <= x2 && mouse.y >= y1 && mouse.y <= y2)
+        const bool hovering_slice = mouse.x >= x1 && mouse.x <= x2 && mouse.y >= y1 && mouse.y <= y2;
+        const bool hovering_completion_dot = s.job_completed &&
+                                             mouse.x >= x2 - 6.0f && mouse.x <= x2 &&
+                                             mouse.y >= y2 - 6.0f && mouse.y <= y2;
+        if (hovering_slice || hovering_completion_dot)
         {
             ImGui::BeginTooltip();
             ImGui::Text("%s (Job %d)", tasks[s.task_idx].name, s.job_num + 1);
             ImGui::Text("Run: [%.2f -> %.2f] (Duration: %.2f)", s.start, s.end, s.end - s.start);
+            if (s.interrupted_incomplete)
+                ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "INTERRUPTED - JOB INCOMPLETE");
+            if (s.job_completed)
+                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "JOB COMPLETED");
             if (s.missed_deadline)
             {
                 ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "STATUS: DEADLINE MISSED!");
