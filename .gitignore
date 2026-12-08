@@ -1,0 +1,7 @@
+# Ignore CMake build directory
+build/
+
+# Optional: common IDE & ImGui runtime files
+.vs/
+.vscode/
+imgui.ini
